@@ -133,7 +133,7 @@ flowchart TD
 ### 扩展模型服务 (Extension)
 | 仓库 | PackageId | 说明 |
 |---|---|---|
-| [**RimWorld-RimMind-Mod-Extension-ModelService**](https://github.com/RimWorld-RimMind-Mod/RimWorld-RimMind-Mod-Extension-ModelService) | `mcocdaa.RimMindExtensionModelService` | 多端点模型服务扩展：OpenCode Go 订阅直连、Anthropic 缓存协议适配与高可用故障转移负载均衡 |
+| [**RimWorld-RimMind-Mod-Extension-ModelService**](https://github.com/RimWorld-RimMind-Mod/RimWorld-RimMind-Mod-Extension-ModelService) | `mcocdaa.RimMindModelService` | 多端点模型服务扩展：OpenCode Go 订阅直连、Anthropic 缓存协议适配与高可用故障转移负载均衡 |
 
 ### 第三方兼容桥 (Bridges)
 | 仓库 | PackageId | 说明 |

@@ -71,43 +71,59 @@
 
 ### 前置要求
 
-- Visual Studio 2022 或 VS Code + C# Dev Kit
-- .NET Framework 4.8 开发者包
-- RimWorld 1.6
+- Visual Studio 2022+ 或 VS Code + C# Dev Kit
+- .NET Framework 4.8 开发者包（RimWorld 1.6 运行环境）与 .NET 10 SDK（RimWorld 1.7 运行环境与单元测试）
+- RimWorld 1.6 / 1.7
 - 设置 `RIMWORLD_DIR` 环境变量指向 RimWorld 安装目录
 
-### 构建
+### 构建与测试
 
-```bash
-# 构建整个解决方案
-dotnet build
+```powershell
+# 构建 RimMind-Core（1.6 与 1.7 双版本）
+dotnet build RimMind-Core/Source/RimMindCore.csproj -c Release -p:GameVersion=1.6
+dotnet build RimMind-Core/Source/RimMindCore.csproj -c Release -p:GameVersion=1.7
 
-# 构建特定模组
-dotnet build RimMind-Core/RimMind-Core.csproj
+# 运行单元测试与架构测试
+dotnet test RimMind.sln -c Release
+
+# 全量校验、编译并部署全部 10 个子模组到 RimWorld Mods 目录
+./script/deploy.ps1
 ```
 
-构建成功后，DLL 将自动通过 `robocopy` 部署到 RimWorld 的 Mods 目录。
+通过根 `Directory.Build.targets` 统一部署：设置 `RIMWORLD_DIR` 后单项目构建会自动镜像资源与对应版本程序集（运行 `./script/deploy.ps1` 时自动传递 `-p:SkipDeployToModsFolder=true` 避免重复拷贝）。
 
 ## 模组开发指南
 
+### 架构与反硬编码原则（Water Dispenser Principle）
+
+- 通用基类、底座与工具链只刻画稳定不变的本质抽象与统一输入/输出契约，禁止在通用代码中硬编码具体子模组、模型/服务商、Tool ID 或 Scenario 的 `switch`/`if-else` 分支。
+- 子模组在编译期仅引用 Core 三个公共程序集（`0_RimMindDomain.dll`、`1_RimMindApplication.dll`、`2_RimMindCore.dll`，`<Private>false</Private>`），通过 `RimMindAPI` 公共门面可插拔接入。
+
 ### 添加新子模组
 
-1. 创建新的类库项目，目标框架 `net48`
-2. 添加对 `RimMind-Core` 的引用
-3. 在 `RimMindAPI` 注册上下文提供器（如需要）
-4. 遵循现有模组的目录结构和命名约定
+1. 创建类库项目，按 `GameVersion` 条件双目标编译 `net48`（1.6）与 `net10.0`（1.7）
+2. 通过 `<Reference>`（`<Private>false</Private>`）引用 Core 的三个公共 DLL，添加 `LoadFolders.xml`（`1.6` & `1.7`）
+3. 继承 `RimMindSubmodBase<TSettings>` 并在 `RimMindAPI` 注册扩展/上下文提供器
+4. 遵循现有模组的目录结构、Keyed XML 双语对等与命名约定
 
-### 核心 API 使用
+### 核心 API 使用（v2.0）
 
 ```csharp
-// 注册上下文提供器
-RimMindAPI.RegisterPawnContextProvider("MyMod", pawn => new PromptSection(...));
+// 注册 Context Provider（通过 Core 公共边界）
+RimMindAPI.Context.ContextKeys.Register(new ContextProviderDef(
+    key: "my_mod_context",
+    layer: ContextLayer.L3_State,
+    priority: 0.5f,
+    provider: async (ctx, ct) => await RimMindAPI.MainThreadSnapshot.GetAsync(() => BuildContext(ctx.PawnId), null, ct: ct),
+    ownerMod: "MyMod",
+    stalenessTicks: 1500));
 
-// 发送 AI 请求
-RimMindAPI.EnqueueRequest(new AIRequest {
-    Prompt = prompt,
-    OnComplete = response => { /* 在主线程执行 */ }
-});
+// 发起异步 AI 请求（通过 RimMindAPI.Request）
+var request = RimMindAPI.Request.Create(scenarioId, "MyMod")
+    .ForPawn(pawn)
+    .OnCompleted(result => { /* 在主线程安全消费回调 */ })
+    .Build();
+RimMindAPI.Request.Enqueue(request);
 ```
 
 ## 社区
