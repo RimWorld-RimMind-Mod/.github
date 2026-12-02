@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Community Health, YAML & Markdown Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate YAML files
+        run: |
+          if python3 -c "import yaml" 2>/dev/null; then
+            PY_YAML=python3
+          elif /usr/bin/python3 -c "import yaml" 2>/dev/null; then
+            PY_YAML=/usr/bin/python3
+          else
+            PY_YAML=""
+          fi
+
+          if [ -n "$PY_YAML" ]; then
+            "$PY_YAML" - <<'PY'
+          import pathlib
+          import sys
+          import yaml
+
+          root = pathlib.Path(".")
+          yml_files = sorted(
+              p for p in root.rglob("*")
+              if ".git" not in p.parts and p.is_file() and p.suffix in {".yml", ".yaml"}
+          )
+          assert yml_files, "No YAML files found"
+          for p in yml_files:
+              raw = p.read_bytes()
+              assert b"\r\n" not in raw, f"CRLF found in {p}"
+              assert raw.endswith(b"\n"), f"Missing trailing LF in {p}"
+              yaml.safe_load(raw.decode("utf-8"))
+          print(f"YAML validation OK ({len(yml_files)} file(s))")
+          PY
+          else
+            ruby -ryaml -e '
+              files = Dir.glob("**/*.{yml,yaml}", File::FNM_DOTMATCH).select { |f| File.file?(f) && !f.start_with?(".git/") }.sort
+              raise "No YAML files found" if files.empty?
+              files.each do |f|
+                raw = File.binread(f)
+                raise "CRLF found in #{f}" if raw.include?("\r\n")
+                raise "Missing trailing LF in #{f}" unless raw.end_with?("\n")
+                YAML.safe_load(raw)
+              end
+              puts "YAML validation OK (#{files.length} file(s))"
+            '
+          fi
+
+      - name: Validate profile/README.md, Markdown links, and public hygiene
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+          import urllib.parse
+
+          root = pathlib.Path(".")
+          readme = root / "profile" / "README.md"
+          if not readme.is_file():
+              print("Missing profile/README.md", file=sys.stderr)
+              sys.exit(1)
+
+          readme_text = readme.read_text(encoding="utf-8")
+          if not readme_text.strip():
+              print("profile/README.md is empty", file=sys.stderr)
+              sys.exit(1)
+          if not re.search(r"^#\s+\S+", readme_text, re.MULTILINE):
+              print("profile/README.md missing top-level Markdown heading", file=sys.stderr)
+              sys.exit(1)
+
+          md_files = sorted(
+              p for p in root.rglob("*.md") if ".git" not in p.parts and p.is_file()
+          )
+          badge_re = re.compile(r"\[!\[[^\]]*\]\(([^)]+)\)\]\(([^)]+)\)")
+          link_re = re.compile(r"!?\[([^\]]*)\]\(([^)]+)\)")
+          hygiene_patterns = [
+              ("personal_path", re.compile(r"(/home/|C:\\Users|/Users/)", re.IGNORECASE)),
+              ("old_org_ref", re.compile(r"mcocdaa/RimWorld-RimMind-Mod", re.IGNORECASE)),
+              ("private_superproject", re.compile(r"(RimMind\.sln|deploy\.ps1)", re.IGNORECASE)),
+          ]
+          errors = []
+
+          for md in md_files:
+              raw = md.read_bytes()
+              if b"\r\n" in raw:
+                  errors.append(f"{md}: CRLF line endings")
+              if not raw.endswith(b"\n"):
+                  errors.append(f"{md}: missing trailing LF")
+
+              text = raw.decode("utf-8")
+              if not text.strip():
+                  errors.append(f"{md}: empty markdown file")
+                  continue
+              if text.count("```") % 2 != 0:
+                  errors.append(f"{md}: unbalanced fenced code block")
+
+              for label, pat in hygiene_patterns:
+                  for m in pat.finditer(text):
+                      line_no = text.count("\n", 0, m.start()) + 1
+                      errors.append(f"{md}:{line_no}: forbidden {label} ({m.group(0)!r})")
+
+              cleaned = re.sub(r"```[\s\S]*?```", "", text)
+              cleaned = re.sub(r"`[^`\n]*`", "", cleaned)
+              for idx, line in enumerate(cleaned.splitlines(), start=1):
+                  if re.search(r"!?\[[^\]]*\]\(\s*\)", line):
+                      errors.append(f"{md}:{idx}: empty markdown link target")
+
+              targets = []
+              for m in badge_re.finditer(cleaned):
+                  targets.append(m.group(1).strip())
+                  targets.append(m.group(2).strip())
+              without_badges = badge_re.sub("", cleaned)
+              for m in link_re.finditer(without_badges):
+                  targets.append(m.group(2).strip())
+
+              for raw_target in targets:
+                  if raw_target.startswith("<") and ">" in raw_target:
+                      target = raw_target[1 : raw_target.index(">")].strip()
+                  else:
+                      target = raw_target.split()[0].strip()
+                  if not target or target.startswith("#"):
+                      continue
+                  if target.startswith(("http://", "https://")):
+                      parsed = urllib.parse.urlsplit(target)
+                      if not parsed.netloc or " " in target:
+                          errors.append(f"{md}: malformed URL {target}")
+                  elif target.startswith("mailto:"):
+                      if "@" not in target:
+                          errors.append(f"{md}: malformed mailto link {target}")
+                  else:
+                      rel_path = target.split("#", 1)[0].split("?", 1)[0].strip()
+                      if not (md.parent / rel_path).resolve().exists():
+                          errors.append(f"{md}: broken relative link {raw_target}")
+
+          if errors:
+              for err in errors:
+                  print(f"ERROR: {err}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Markdown validation OK ({len(md_files)} file(s), profile/README.md={len(readme_text)} bytes)")
+          PY
