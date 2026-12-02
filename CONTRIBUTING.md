@@ -71,26 +71,50 @@
 
 ### 前置要求
 
-- Visual Studio 2022+ 或 VS Code + C# Dev Kit
-- .NET Framework 4.8 开发者包（RimWorld 1.6 运行环境）与 .NET 10 SDK（RimWorld 1.7 运行环境与单元测试）
-- RimWorld 1.6 / 1.7
-- 设置 `RIMWORLD_DIR` 环境变量指向 RimWorld 安装目录
+- Visual Studio 2022+、JetBrains Rider 或 VS Code + C# Dev Kit
+- .NET Framework 4.8 开发者包（RimWorld 1.6 目标 `net48`）与 .NET 10 SDK（RimWorld 1.7 目标 `net10.0` 及测试工程）
+- RimWorld 1.6 / 1.7（仅实机测试需要；编译与单元测试通过 NuGet `Krafs.Rimworld.Ref` / `Lib.Harmony.Ref` 自动解析）
 
-### 构建与测试
+### 克隆与构建单个模组仓库
 
-```powershell
-# 构建 RimMind-Core（1.6 与 1.7 双版本）
-dotnet build RimMind-Core/Source/RimMindCore.csproj -c Release -p:GameVersion=1.6
-dotnet build RimMind-Core/Source/RimMindCore.csproj -c Release -p:GameVersion=1.7
+各模组作为独立仓库维护在 [RimWorld-RimMind-Mod](https://github.com/RimWorld-RimMind-Mod) 组织下，可直接克隆对应仓库进行开发。
 
-# 运行单元测试与架构测试
-dotnet test RimMind.sln -c Release
+#### 1. 构建与测试 RimMind-Core
 
-# 全量校验、编译并部署全部 10 个子模组到 RimWorld Mods 目录
-./script/deploy.ps1
+```bash
+git clone https://github.com/RimWorld-RimMind-Mod/RimWorld-RimMind-Mod-Core.git RimMind-Core
+cd RimMind-Core
+
+# 构建 1.6 与 1.7 双版本程序集（输出至 1.6/Assemblies 与 1.7/Assemblies）
+dotnet build Source/RimMindCore.csproj -c Release -p:GameVersion=1.6
+dotnet build Source/RimMindCore.csproj -c Release -p:GameVersion=1.7
+
+# 运行单元测试、架构测试与集成测试
+dotnet test Tests/RimMindCore.Tests.csproj -c Release
+dotnet test ArchTests/RimMindCore.ArchTests.csproj -c Release
+dotnet test IntegrationTests/RimMindCore.Integration.Tests.csproj -c Release
 ```
 
-通过根 `Directory.Build.targets` 统一部署：设置 `RIMWORLD_DIR` 后单项目构建会自动镜像资源与对应版本程序集（运行 `./script/deploy.ps1` 时自动传递 `-p:SkipDeployToModsFolder=true` 避免重复拷贝）。
+#### 2. 构建与测试子模组（以 RimMind-Advisor 为例）
+
+子模组在编译期通过同级目录 `../RimMind-Core/$(GameVersion)/Assemblies/` 引用 Core 的三个公共程序集。请先将 `RimWorld-RimMind-Mod-Core` 克隆到同级目录 `RimMind-Core` 并完成构建：
+
+```bash
+# 与 RimMind-Core 置于同一父目录下
+git clone https://github.com/RimWorld-RimMind-Mod/RimWorld-RimMind-Mod-Advisor.git
+cd RimWorld-RimMind-Mod-Advisor
+
+# 构建 1.6 与 1.7 双版本
+dotnet build Source/RimMindAdvisor.csproj -c Release -p:GameVersion=1.6
+dotnet build Source/RimMindAdvisor.csproj -c Release -p:GameVersion=1.7
+
+# 运行该模组的单元测试（若仓库包含 Tests/）
+dotnet test Tests/RimMindAdvisor.Tests.csproj -c Release
+```
+
+#### 3. 本地实机测试
+
+编译产物会自动输出至仓库内的 `1.6/Assemblies/` 与 `1.7/Assemblies/`。进行本地实机测试时，可将模组目录（包含 `About/`、`LoadFolders.xml`、`1.6/`、`1.7/`、`Defs/`、`Languages/`、`Textures/` 等运行时文件）复制或软链接到 RimWorld 的 `Mods/` 目录，并在游戏中按顺序启用 `Harmony`、`RimMind - Core` 及待测子模组。
 
 ## 模组开发指南
 

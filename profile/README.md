@@ -5,7 +5,7 @@
 [![RimWorld Version](https://img.shields.io/badge/RimWorld-1.6%20%7C%201.7-brightgreen.svg)](https://rimworldgame.com/)
 [![Harmony](https://img.shields.io/badge/Harmony-2.x%20%7C%203.x-blue.svg)](https://github.com/pardeike/Harmony)
 [![.NET](https://img.shields.io/badge/.NET-4.8%20%7C%2010.0-purple.svg)](https://dotnet.microsoft.com/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
 
 ---
 
@@ -197,7 +197,7 @@ dotnet test Tests/RimMindCore.Tests.csproj -c Release
 
 我们欢迎社区贡献！
 - 提交 Bug 或需求：请前往对应模组的 [Issues](https://github.com/RimWorld-RimMind-Mod/RimWorld-RimMind-Mod-Core/issues)。
-- 了解开发规范：请查阅各仓库根目录的 `AGENTS.md` 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 了解开发规范：请查阅各仓库根目录的 `AGENTS.md` 与 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 ---
 

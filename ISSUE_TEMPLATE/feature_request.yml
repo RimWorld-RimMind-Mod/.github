@@ -20,6 +20,7 @@ body:
         - RimMind-Dialogue
         - RimMind-Memory
         - RimMind-Storyteller
+        - RimMind-Extension-ModelService
         - Bridge-RimTalk
         - Bridge-RimChat
         - 新模组建议
